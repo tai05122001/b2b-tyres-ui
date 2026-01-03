@@ -1,0 +1,15 @@
+node_modules
+dist
+build
+.next
+.nuxt
+.vuepress/dist
+.serverless
+.fusebox
+.dynamodb
+.tern-port
+.nyc_output
+coverage
+*.log
+package-lock.json
+yarn.lock

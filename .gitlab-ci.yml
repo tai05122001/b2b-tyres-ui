@@ -1,0 +1,54 @@
+stages:
+  - build
+  - deploy
+build:  
+  image: registry.gitlab.com/gitlab-org/cloud-deploy/aws-base:latest
+  stage: build
+  services:
+    - docker:20.10.16-dind
+  environment: $CI_COMMIT_BRANCH
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      when: never
+    - if: $CI_COMMIT_REF_NAME == "develop" || $CI_COMMIT_REF_NAME == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE == "push" 
+  script:
+    #- cp $FILE_ENV .env
+    #- cat .env
+    - echo "CI_COMMIT_REF_NAME" $CI_COMMIT_REF_NAME
+    - echo "CI_PIPELINE_SOURCE" $CI_PIPELINE_SOURCE
+    - echo "$HARBOR_PASSWORD"| docker login --username dark --password-stdin $REGISTRY
+    - docker build -t  $REGISTRY/tma-tyres-admin/$IMAGE:latest .
+    - docker push  $REGISTRY/tma-tyres-admin/$IMAGE:latest
+  variables:
+     DOCKER_HOST: tcp://docker:2375/
+     DOCKER_DRIVER: overlay2
+     DOCKER_TLS_CERTDIR: ""
+        
+delpoy:
+  image: registry.gitlab.com/gitlab-org/cloud-deploy/aws-base:latest
+  stage: deploy
+  rules:
+    #- if: $CI_COMMIT_REF_NAME == $CI_DEFAULT_BRANCH
+    #  when: manual
+    #  changes:
+     #   - gateway-service/**/*
+     #   - common-lib/**/*
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      when: never
+      
+    - if: $CI_COMMIT_REF_NAME == "develop" || $CI_COMMIT_REF_NAME == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE == "push" 
+
+    - if: $CI_COMMIT_BRANCH == "develop" || $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE == "push" 
+
+
+  environment: $CI_COMMIT_BRANCH
+  before_script:
+    - apt update && apt install openssh-server -y
+    - chmod 400 $KEY
+  script:
+    - ssh -i $KEY $USER@$IP -o StrictHostKeyChecking=no "echo "$HARBOR_PASSWORD"| docker login --username dark --password-stdin $REGISTRY"
+    - ssh -i $KEY $USER@$IP -o StrictHostKeyChecking=no "docker system prune -f"
+    - ssh -i $KEY $USER@$IP -o StrictHostKeyChecking=no "cd ./$FILE && docker compose down admin-ui"
+    - ssh -i $KEY $USER@$IP -o StrictHostKeyChecking=no "docker rmi  $REGISTRY/tma-tyres-admin/$IMAGE:latest"
+    - ssh -i $KEY $USER@$IP -o StrictHostKeyChecking=no "cd ./$FILE && docker compose up -d admin-ui"
+    - ssh -i $KEY $USER@$IP -o StrictHostKeyChecking=no "docker logout"
